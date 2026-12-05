@@ -204,9 +204,11 @@ non-zero, and lets systemd restart it (`Restart=always`, `RestartSec=5`). The
 unit also carries `StartLimitBurst=5` per minute so a broken setup stops rather
 than spins.
 
-A failed dispatch (non-zero `ZAC_IO_CMD`) is retried **once** after
-`ZAC_WATCH_RETRY_MS`. Retrying is safe because a failed dispatch writes no
-ground truth and signals no shell; a loop would hammer a broken script.
+A failed dispatch (non-zero `ZAC_IO_CMD`) still writes the cache file and
+signals the shells, but removes `io.last_applied`, so the next dispatch runs
+`ZAC_IO_CMD` again. The watcher retries **once** after `ZAC_WATCH_RETRY_MS`; a
+loop would hammer a broken script. The retry helps only when the failure clears
+up within that delay.
 
 ## Debugging
 
@@ -279,12 +281,13 @@ they mean:
 - The log says:
 
   ```
-  appearance-dispatch: ZAC_IO_CMD failed; aborting
+  appearance-dispatch: ZAC_IO_CMD failed; it runs again on the next dispatch
   zac-watch-linux: change: dispatcher failed
   ```
 
-  **Your** io script failed, not the watcher. The dispatcher then writes no
-  ground truth and signals no shell, by design. A script shared with macOS
+  **Your** io script failed, not the watcher. The dispatcher still writes the
+  cache file and signals the shells, and runs the io script again on the next
+  dispatch. A script shared with macOS
   often needs guards on Linux: check that every file it rewrites exists on
   this host.
 

@@ -151,8 +151,8 @@ final class Watcher {
             return
         }
 
-        // A failed dispatch wrote nothing and signalled nobody (see the
-        // ZAC_IO_CMD contract), so retrying is safe. Retry once only: a script
+        // A failed dispatch removed io.last_applied, so a retry runs
+        // ZAC_IO_CMD again (see the ZAC_IO_CMD contract). Retry once only: a script
         // that is genuinely broken must not turn into a loop.
         logLine("\(reason): dispatcher exited \(status)", toStderr: true)
         lastApplied = nil

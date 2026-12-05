@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A failing `ZAC_IO_CMD` no longer aborts the dispatch.** The dispatcher
+  still writes the cache file and signals the shells, and exits 1. It removes
+  `io.last_applied`, so the next dispatch, for either appearance, runs the io
+  script again. Before, a script that failed partway left `io.last_applied` at
+  the previous appearance; switching back to it skipped the io script, and the
+  files the failed run had rewritten kept the wrong theme.
+- The example io script reports a failing step and continues with the next
+  one, and exits 1 at the end, instead of exiting at the first failure.
+
 ## [2.3.1] - 2026-10-31
 
 ### Changed

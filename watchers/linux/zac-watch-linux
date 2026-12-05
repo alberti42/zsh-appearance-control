@@ -276,8 +276,8 @@ function _handle() {
     return 0
   fi
 
-  # A failed dispatch wrote no ground truth and signalled no shell, so retrying
-  # is safe. Once only: a genuinely broken ZAC_IO_CMD must not become a loop.
+  # A failed dispatch removed io.last_applied, so a retry runs ZAC_IO_CMD again.
+  # Once only: a genuinely broken ZAC_IO_CMD must not become a loop.
   _err "$reason: dispatcher failed"
   typeset -g LAST_APPLIED=''
   (( RETRY_MS > 0 )) || return 1

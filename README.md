@@ -302,7 +302,7 @@ exit 0
 - `ZAC_IO_CMD` is read by `bin/appearance-dispatch`, not by the plugin. Give it to your watcher (`make watcher-install IO_CMD=…`, or `env ZAC_IO_CMD=…` in a tmux or WezTerm hook); exporting it in `.zshrc` has no effect.
 - It must be a single executable path. If you need to pass arguments or set environment variables, write a small wrapper script.
 - Use `#!/bin/zsh` (without `-f`) as the shebang so that your `.zshenv` is sourced and your usual `PATH` and variables are available.
-- **A non-zero exit aborts the whole dispatch**: the cache file is not written and no shell is signaled. Make each step skip a tool that is not installed on this host rather than fail.
+- **A non-zero exit means the io script runs again on the next dispatch**: the dispatcher removes `io.last_applied`, still writes the cache file and signals the shells, and exits 1. Let a failing step report its error and continue with the next one, so one broken tool does not leave the others in the old appearance; exit non-zero at the end. Make each step skip a tool that is not installed on this host rather than fail.
 - Some apps ignore the desktop's colour scheme and read another setting, such as the GTK3 theme name on GNOME. Set that setting from the io script; the [Linux watcher manual](watchers/linux/README.md#an-app-stays-light-in-dark-mode) has an example.
 
 ### tmux
@@ -477,7 +477,7 @@ On each call it:
 2. Writes the cache file.
 3. Signals all registered shells with `USR1`.
 
-If `ZAC_IO_CMD` fails, the pipeline stops after step 1: no cache write, no signals. Your config files and your shells therefore never disagree.
+If `ZAC_IO_CMD` fails, the dispatcher removes `io.last_applied`, still runs steps 2 and 3, and exits 1. The next dispatch, for either appearance, runs `ZAC_IO_CMD` again.
 
 The dispatcher only signals shells that loaded this plugin and registered themselves. `USR1` terminates a process that has no handler for it, so signalling an unrelated shell would kill it.
 

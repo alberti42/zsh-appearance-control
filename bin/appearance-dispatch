@@ -11,6 +11,8 @@ umask 077
 #
 # Behavior (dispatch — recommended):
 # - Run ZAC_IO_CMD once if the appearance changed (idempotent via io.last_applied).
+#   If it fails, io.last_applied is removed and the dispatch continues; the exit
+#   status is then 1.
 # - Write the ground truth: the cache file.
 # - Signal the registered shells (pid registry only).
 #
@@ -30,7 +32,8 @@ function _usage() {
   print -r -- "" >&2
   print -r -- "Environment:" >&2
   print -r -- "  ZAC_IO_CMD        Single executable run once per appearance change." >&2
-  print -r -- "                    Called as: \$ZAC_IO_CMD <0|1>. Abort on failure." >&2
+  print -r -- "                    Called as: \$ZAC_IO_CMD <0|1>. On failure it runs" >&2
+  print -r -- "                    again on the next dispatch; exit status 1." >&2
   print -r -- "  ZAC_CACHE_DIR     Override default cache directory." >&2
   print -r -- "  ZAC_CACHE_ATOMIC  Set to 1 for atomic (rename-based) cache writes." >&2
 }
@@ -196,14 +199,21 @@ function _dispatch() {
   last_applied=${last_applied%%[[:space:]]##}
   last_applied=${last_applied##[[:space:]]##}
 
+  # A failed io script may have rewritten some files and not others, so
+  # io.last_applied is removed: the next dispatch, for either appearance, runs
+  # the script again. The cache file is still written and the shells are still
+  # signalled, so one broken tool does not keep every shell in the old
+  # appearance; the exit status is 1, so the caller can log and retry.
+  local -i io_failed=0
   if [[ -n $io_cmd && $last_applied != $dark_mode ]]; then
-    if ! command "$io_cmd" "$dark_mode"; then
-      print -r -- "appearance-dispatch: ZAC_IO_CMD failed; aborting" >&2
-      _release_lock "$lock_dir"
-      return 1
+    if command "$io_cmd" "$dark_mode"; then
+      builtin print -r -- "$dark_mode" >| "$last_applied_file" 2>/dev/null || true
+      command chmod 600 -- "$last_applied_file" 2>/dev/null || true
+    else
+      print -r -- "appearance-dispatch: ZAC_IO_CMD failed; it runs again on the next dispatch" >&2
+      command rm -f -- "$last_applied_file" 2>/dev/null || true
+      io_failed=1
     fi
-    builtin print -r -- "$dark_mode" >| "$last_applied_file" 2>/dev/null || true
-    command chmod 600 -- "$last_applied_file" 2>/dev/null || true
   fi
 
   # Write ground truth — cache file.
@@ -233,6 +243,7 @@ function _dispatch() {
   _signal_pids_from_dir "$pids_dir"
 
   _release_lock "$lock_dir"
+  return $io_failed
 }
 
 local type=${1:-}

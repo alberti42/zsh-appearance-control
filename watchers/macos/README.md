@@ -164,10 +164,12 @@ the same default (`$XDG_CACHE_HOME/zac`, else `~/.cache/zac`).
 
 ## Retry semantics
 
-A failed dispatch (non-zero `ZAC_IO_CMD`) writes no ground truth and signals no
-shell, so retrying it is safe. The watcher retries **once** after
-`ZAC_WATCH_RETRY_MS`; a script that is genuinely broken must not turn into a
-loop. Failures are logged with the dispatcher's exit status.
+A failed dispatch (non-zero `ZAC_IO_CMD`) still writes the cache file and
+signals the shells, but removes `io.last_applied`, so the next dispatch runs
+`ZAC_IO_CMD` again. The watcher retries **once** after `ZAC_WATCH_RETRY_MS`; a
+script that is genuinely broken must not turn into a loop. The retry helps only
+when the failure clears up within that delay. Failures are logged with the
+dispatcher's exit status.
 
 ## Debugging
 

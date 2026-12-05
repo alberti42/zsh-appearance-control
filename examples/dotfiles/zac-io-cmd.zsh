@@ -4,7 +4,7 @@
 #
 # Source:      zinit/src/zac/zac-io-cmd.zsh  (a private dotfiles repo)
 # Snapshot:    2026-08-19
-# Tested with: zsh-appearance-control v2.2.0
+# Tested with: zsh-appearance-control v2.3.2
 #
 # Snapshots are allowed to diverge from their originals — the private copy
 # keeps evolving. What must not go stale is the 'Tested with' line: it is a
@@ -14,11 +14,11 @@
 # What it demonstrates
 #   - the ZAC_IO_CMD contract: one executable, called as `<script> <0|1>`, run
 #     once per real transition by bin/appearance-dispatch;
-#   - why a non-zero exit is expensive: it aborts the dispatch, so no ground
-#     truth is written and no shell is signalled. Every step therefore reports
-#     0 (applied), 2 (skipped, not installed on this host) or 1 (real failure),
-#     and only 1 aborts. One missing ~/.claude.json used to leave a whole
-#     machine with no appearance at all;
+#   - what a non-zero exit does: the dispatcher removes io.last_applied, so the
+#     next dispatch runs this script again. Every step therefore reports
+#     0 (applied), 2 (skipped, not installed on this host) or 1 (real failure);
+#     a failure is recorded in `failed` and the script continues with the next
+#     step, then exits 1 at the end;
 #   - the same file rewritten for many consumers (yazi, btop, patina, claude,
 #     opencode, IPython) plus symlink flips (vivid's LS_COLORS, a git theme
 #     include), with the file mode preserved across the temp-file rewrite;
@@ -35,15 +35,18 @@
 # .zshenv is sourced automatically (no -f flag on the shebang), so DOTFILES_DIR,
 # XDG_CONFIG_HOME, and XDG_STATE_HOME are available.
 #
-# Non-zero exit aborts the dispatch pipeline (no ground truth written, no USR1
-# sent), so this script must fail ONLY on a real error.
+# A non-zero exit makes appearance-dispatch remove io.last_applied, so the next
+# dispatch runs this script again; the cache file is still written and the
+# shells are still signalled. A failing step is added to `failed` and the
+# script continues with the next step, so one broken tool does not leave the
+# others in the old appearance. The script exits 1 at the end if any step failed.
 #
 # A consumer that is not installed on this host is NOT an error. The same
 # dotfiles are used on machines with different tools — a Linux box with no
 # claude, no opencode, no tmux server — and an absent config file used to abort
 # the whole pipeline, leaving every shell on that host with no appearance at all.
 # Missing files are therefore skipped with a note; only a failing rewrite or a
-# failing tool aborts.
+# failing tool counts as a failure.
 #
 # The two appearances differ only in a handful of values, so they are chosen
 # once into variables and applied by a single sequence of calls. The previous
@@ -136,6 +139,7 @@ function _relink() {
 
 local yazi_theme gemini_theme claude_theme opencode_mode opencode_theme \
       ipython_colors patina_theme ls_colors_file btop_theme git_theme
+local -a failed
 
 if (( is_dark )); then
   yazi_theme=catppuccin-frappe
@@ -163,30 +167,30 @@ fi
 
 # --- apply -------------------------------------------------------------------
 #
-# Every step: 0 = done, 2 = skipped (not installed here), 1 = abort.
+# Every step: 0 = done, 2 = skipped (not installed here), 1 = failed.
 
 # yazi
 _rewrite "$DOTFILES_DIR/.config/yazi/theme.toml" \
-  -e 's/^(dark|light)[[:space:]]*=.*$/\1 = "'"$yazi_theme"'"/' || (( $? == 2 )) || exit 1
+  -e 's/^(dark|light)[[:space:]]*=.*$/\1 = "'"$yazi_theme"'"/' || (( $? == 2 )) || failed+=(yazi)
 
 # gemini
 _rewrite "$DOTFILES_DIR/.config/gemini/settings.json" \
-  -e 's/^([[:space:]]*"theme")[[:space:]]*:.*$/\1: "'"$gemini_theme"'"/' || (( $? == 2 )) || exit 1
+  -e 's/^([[:space:]]*"theme")[[:space:]]*:.*$/\1: "'"$gemini_theme"'"/' || (( $? == 2 )) || failed+=(gemini)
 
 # claude
 _rewrite "$HOME/.claude.json" \
-  -e 's/^([[:space:]]*"theme"[[:space:]]*:[[:space:]]*")[^"]*(".*)/\1'"$claude_theme"'\2/' || (( $? == 2 )) || exit 1
+  -e 's/^([[:space:]]*"theme"[[:space:]]*:[[:space:]]*")[^"]*(".*)/\1'"$claude_theme"'\2/' || (( $? == 2 )) || failed+=(claude)
 
 # opencode
 _rewrite "$XDG_STATE_HOME/opencode/kv.json" \
   -e 's/^([[:space:]]*"theme_mode"[[:space:]]*:[[:space:]]*")[^"]*(".*)/\1'"$opencode_mode"'\2/' \
-  -e 's/^([[:space:]]*"theme"[[:space:]]*:[[:space:]]*")[^"]*(".*)/\1'"$opencode_theme"'\2/' || (( $? == 2 )) || exit 1
+  -e 's/^([[:space:]]*"theme"[[:space:]]*:[[:space:]]*")[^"]*(".*)/\1'"$opencode_theme"'\2/' || (( $? == 2 )) || failed+=(opencode)
 
 # IPython
 _rewrite "$DOTFILES_DIR/ipython/profile_default/ipython_config.py" \
   -e "s/^[[:space:]]*c\.InteractiveShell\.colors[[:space:]]*=[[:space:]]*.*\$/c.InteractiveShell.colors = '$ipython_colors'/" \
   -e "s/^[[:space:]]*c\.TerminalInteractiveShell\.colors[[:space:]]*=[[:space:]]*.*\$/c.TerminalInteractiveShell.colors = '$ipython_colors'/" \
-  || (( $? == 2 )) || exit 1
+  || (( $? == 2 )) || failed+=(IPython)
 
 # patina — restart only when its config was actually rewritten, and only when
 # the binary is on this host.
@@ -194,24 +198,24 @@ _rewrite "$DOTFILES_DIR/.config/zsh-patina/config.toml" \
   -e 's/^([[:space:]]*theme[[:space:]]*=[[:space:]]*).*$/\1"'"$patina_theme"'"/'
 case $? in
   0) if (( $+commands[patina] )); then
-       patina restart || { print -r -- "zac-io-cmd: patina restart failed" >&2; exit 1 }
+       patina restart || { print -r -- "zac-io-cmd: patina restart failed" >&2; failed+=(patina) }
      else
        print -r -- "zac-io-cmd: skipping, not installed: patina"
      fi ;;
   2) ;;
-  *) exit 1 ;;
+  *) failed+=(patina) ;;
 esac
 
 # LS_COLORS for tmux-fzf-links (vivid cache, populated by the vivid snippet)
-_relink "$ls_colors_file" "${XDG_CACHE_HOME:-$HOME/.cache}/vivid/ls_colors" || (( $? == 2 )) || exit 1
+_relink "$ls_colors_file" "${XDG_CACHE_HOME:-$HOME/.cache}/vivid/ls_colors" || (( $? == 2 )) || failed+=(LS_COLORS)
 
 # btop
 _rewrite "$DOTFILES_DIR/.config/btop/btop.conf" \
-  -e 's/^(color_theme[[:space:]]*=[[:space:]]*").*"$/\1'"$btop_theme"'"/' || (( $? == 2 )) || exit 1
+  -e 's/^(color_theme[[:space:]]*=[[:space:]]*").*"$/\1'"$btop_theme"'"/' || (( $? == 2 )) || failed+=(btop)
 
 # git CLI
 _relink "$DOTFILES_DIR/.config/git/$git_theme" "$XDG_CONFIG_HOME/git/theme.gitconfig" \
-  || (( $? == 2 )) || exit 1
+  || (( $? == 2 )) || failed+=(git)
 
 # tmux-server-resident settings (@dark_appearance and the @fzf-links-* option),
 # which a fresh tmux server loses on restart. Delegated to a small co-located
@@ -222,9 +226,13 @@ _relink "$DOTFILES_DIR/.config/git/$git_theme" "$XDG_CONFIG_HOME/git/theme.gitco
 # one, and on a host without a running tmux (or without tmux at all) this used
 # to be the last command and therefore the exit status of the whole script.
 if (( $+commands[tmux] )) && tmux has-session 2>/dev/null; then
-  "${${(%):-%x}:a:h}/zac-tmux-cmd.zsh" "$is_dark" || exit 1
+  "${${(%):-%x}:a:h}/zac-tmux-cmd.zsh" "$is_dark" || failed+=(tmux)
 else
   print -r -- "zac-io-cmd: skipping, no tmux server: zac-tmux-cmd.zsh"
 fi
 
+if (( $#failed )); then
+  print -r -- "zac-io-cmd: failed: ${(j:, :)failed}" >&2
+  exit 1
+fi
 exit 0

@@ -78,15 +78,32 @@ function test_io_cmd_runs_once_per_change() {
   assert_content $ZAC_CACHE_DIR/io.last_applied 0
 }
 
-function test_failing_io_cmd_aborts_the_dispatch() {
+function test_failing_io_cmd_still_writes_the_cache_file() {
   set_appearance 0
   io_script 1
   run $DISPATCH dispatch 1
   assert_rc 1
-  assert_contains "$out" "ZAC_IO_CMD failed; aborting"
-  assert_content $ZAC_CACHE_DIR/appearance 0
+  assert_contains "$out" "ZAC_IO_CMD failed; it runs again on the next dispatch"
+  assert_content $ZAC_CACHE_DIR/appearance 1
   assert_no_file $ZAC_CACHE_DIR/io.last_applied
   assert_no_file $ZAC_CACHE_DIR/io.lock
+}
+
+function test_io_cmd_reruns_after_a_failure_for_the_other_appearance() {
+  # dark applied; a switch to light fails partway; the switch back to dark
+  # must run the io script, not skip it as already applied.
+  io_script
+  run $DISPATCH dispatch 1
+  assert_rc 0
+  io_script 1
+  run $DISPATCH dispatch 0
+  assert_rc 1
+  assert_no_file $ZAC_CACHE_DIR/io.last_applied
+  io_script
+  run $DISPATCH dispatch 1
+  assert_rc 0
+  assert_content $T/io.calls $'1\n0\n1'
+  assert_content $ZAC_CACHE_DIR/io.last_applied 1
 }
 
 function test_io_cmd_reruns_after_a_failure() {

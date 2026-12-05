@@ -26,6 +26,25 @@ function test_registered_shell_runs_its_callback() {
   wait_for '[[ $(<got) == $want ]]'
 }
 
+function test_registered_shell_is_signalled_when_the_io_cmd_fails() {
+  set_appearance 0
+  print -r -- $'#!/bin/sh\nexit 1' > $T/io
+  chmod +x $T/io
+  export ZAC_IO_CMD=$T/io
+  spawn zsh -f -i -c '
+    cb() { print -r -- $1 >> got }
+    export ZAC_IMMEDIATE_CALLBACK_FNC=cb
+    source $PLUGIN
+    : > ready
+    repeat 100 { [[ -e got && $(<got) == *1 ]] && break; sleep 0.1 }
+  ' </dev/null >/dev/null 2>&1
+  wait_for '[[ -e ready ]]'
+  run $DISPATCH dispatch 1
+  assert_rc 1
+  local want=1
+  wait_for '[[ $(<got) == $want ]]'
+}
+
 function test_unregistered_shell_is_not_signalled() {
   spawn zsh -f -c 'sleep 30; :'
   local pid=$REPLY
