@@ -105,7 +105,7 @@ source "/path/to/zsh-appearance-control/zsh-appearance-control.plugin.zsh"
 
 ### What happens when a shell starts
 
-When the plugin loads, it reads the cache file. Before the first prompt, it runs `ZAC_IMMEDIATE_CALLBACK_FNC` and then `ZAC_DEFERRED_CALLBACK_FNC`, so a new shell starts with the current appearance. If the plugin loads after the first prompt (zinit `wait`), the immediate callback runs before your next command.
+When the plugin loads, it reads the cache file. Before the first prompt, it runs `ZAC_IMMEDIATE_CALLBACK_FNC` and then `ZAC_DEFERRED_CALLBACK_FNC`, so a new shell starts with the current appearance. If the plugin loads after the first prompt (zinit `wait`), the immediate callback runs as soon as the plugin has loaded, and the deferred callback runs before the next prompt.
 
 ## Choose a watcher
 

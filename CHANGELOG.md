@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **With zinit `wait`, the immediate callback runs as soon as the plugin has
+  loaded.** It ran before the next command, so until you pressed Enter the
+  variables it sets were missing: fzf key bindings and completion used the wrong
+  colours at the first prompt.
+
 ## [2.3.2] - 2026-12-05
 
 ### Fixed

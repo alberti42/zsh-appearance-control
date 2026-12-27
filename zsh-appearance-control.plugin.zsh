@@ -23,7 +23,8 @@
 #
 # Entry points:
 # - Startup: _zac.init reads the file; the first precmd/preexec runs the
-#   immediate callback.
+#   immediate callback. If the plugin loads after the first prompt (zinit
+#   `wait`), this file runs it at its end.
 # - Hook-driven refresh: precmd/preexec call _zac.sync when needs_sync=1.
 # - Signal-driven refresh: bin/appearance-dispatch sends USR1 -> needs_sync=1.
 # - User-driven change: `zac dark|light|toggle` sets OS dark mode (macOS, GNOME).
@@ -101,3 +102,11 @@ function zac() {
     zac "$@"
   }
 }
+
+# Loaded after the first prompt (zinit `wait`): its precmd has already passed,
+# so run the immediate callback now. `zle` without arguments succeeds only while
+# the line editor is active, that is, when a prompt is waiting for input.
+# The deferred callback may print, so it still waits for the next prompt.
+if builtin zle && (( _zac[state.needs_immediate] )); then
+  _zac.immediate
+fi

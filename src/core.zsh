@@ -155,7 +155,7 @@ function _zac.init.state() {
   # needs_sync: 1 => hooks call _zac.sync at the next opportunity.
   : ${_zac[state.needs_sync]:=0}
 
-  # needs_immediate: 1 => run the immediate callback at the next precmd/preexec.
+  # needs_immediate: 1 => the immediate callback has not run yet in this shell.
   # Set by _zac.init when an immediate callback is configured.
   : ${_zac[state.needs_immediate]:=0}
 
@@ -389,9 +389,10 @@ function _zac.init() {
   # A new shell starts with the current value.
   _zac.sync
 
-  # Run the immediate callback at the first precmd/preexec, not here: called
-  # from this function, it would run under the emulate options above instead of
-  # the user's.
+  # Run the immediate callback at the first precmd/preexec, or at the end of
+  # zsh-appearance-control.plugin.zsh when the first prompt is already shown.
+  # Not here: called from this function, it would run under the emulate options
+  # above instead of the user's.
   [[ -n ${_zac[cfg.immediate_callback_fnc]} ]] && _zac[state.needs_immediate]=1
 
   _zac.debug.log "init | done"
@@ -450,10 +451,15 @@ function _zac.immediate() {
   # Run the immediate callback with the cached state, once, for a new shell.
   # (On USR1, TRAPUSR1 calls the callback itself.)
   #
+  # If the callback is not defined yet, needs_immediate stays 1 and the next
+  # precmd/preexec tries again.
+  #
   # No emulate: the callback must run with the user's options. Call it only
-  # from the hooks.
+  # from the hooks and from the end of zsh-appearance-control.plugin.zsh.
   local cb=${_zac[cfg.immediate_callback_fnc]:-}
-  [[ -n $cb ]] && (( $+functions[$cb] )) && $cb ${_zac[state.is_dark]:-0}
+  [[ -n $cb ]] && (( $+functions[$cb] )) || return 0
+  _zac[state.needs_immediate]=0
+  $cb ${_zac[state.is_dark]:-0}
   return 0
 }
 
@@ -465,7 +471,6 @@ function _zac.precmd() {
   # The immediate callback is due since _zac.init: run it once.
   if (( _zac[state.needs_immediate] )); then
     _zac.debug.log "core | precmd | immediate callback"
-    _zac[state.needs_immediate]=0
     _zac.immediate
   fi
 
@@ -493,11 +498,9 @@ function _zac.preexec() {
   # This helps keep state correct even if a signal arrived while the user was
   # sitting at a prompt (no precmd ran yet).
 
-  # The immediate callback is due since _zac.init: run it once. This is the
-  # first chance when zinit turbo loads the plugin after the first prompt.
+  # The immediate callback is due since _zac.init: run it once.
   if (( _zac[state.needs_immediate] )); then
     _zac.debug.log "core | preexec | immediate callback"
-    _zac[state.needs_immediate]=0
     _zac.immediate
   fi
 
